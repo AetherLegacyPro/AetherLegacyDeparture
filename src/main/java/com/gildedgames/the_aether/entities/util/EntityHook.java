@@ -21,6 +21,8 @@ import cpw.mods.fml.common.FMLCommonHandler;
 
 public class EntityHook implements IExtendedEntityProperties {
 
+	public static final java.util.concurrent.atomic.AtomicInteger ACTIVE_IN_PORTAL = new java.util.concurrent.atomic.AtomicInteger();
+
 	private Entity entity;
 	private boolean inPortal;
 	public int teleportDirection;
@@ -58,6 +60,7 @@ public class EntityHook implements IExtendedEntityProperties {
 			}
 
 			this.inPortal = false;
+			ACTIVE_IN_PORTAL.decrementAndGet();
 		}
 
 		if (this.entity.timeUntilPortal > 0) {
@@ -109,7 +112,10 @@ public class EntityHook implements IExtendedEntityProperties {
 				this.teleportDirection = Direction.getMovementDirection(d0, d1);
 			}
 
-			this.inPortal = true;
+			if (!this.inPortal) {
+				this.inPortal = true;
+				ACTIVE_IN_PORTAL.incrementAndGet();
+			}
 		}
 	}
 

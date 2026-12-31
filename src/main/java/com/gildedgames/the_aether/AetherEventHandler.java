@@ -42,6 +42,7 @@ import net.minecraft.util.MovingObjectPosition.MovingObjectType;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
 import net.minecraft.world.WorldServer;
+import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.event.entity.EntityStruckByLightningEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDropsEvent;
@@ -443,27 +444,47 @@ public class AetherEventHandler {
 		return item instanceof ItemContinuumTool || item instanceof ItemContinuumHoe;
 	}
 
-	@SubscribeEvent
-	public void onWorldTick(TickEvent.WorldTickEvent event) {
-		if (!event.world.isRemote) {
-			AetherData data = AetherData.getInstance(event.world);
-			WorldProvider provider = event.world.provider;
+	private static final java.lang.reflect.Field ENTITY_INVULNERABLE_FIELD = resolveInvulnerableField();
 
-			if (provider instanceof AetherWorldProvider providerAether) {
-				providerAether.setIsEternalDay(data.isEternalDay());
-				AetherNetwork.sendToAll(new PacketSendEternalDay(providerAether.getIsEternalDay()));
-
-				providerAether.setShouldCycleCatchup(data.isShouldCycleCatchup());
-				AetherNetwork.sendToAll(new PacketSendShouldCycle(providerAether.getShouldCycleCatchup()));
-			}
+	private static java.lang.reflect.Field resolveInvulnerableField() {
+		try {
+			return cpw.mods.fml.relauncher.ReflectionHelper.findField(Entity.class, "invulnerable", "field_83001_bt");
+		} catch (Throwable ignored) {
+			return null;
 		}
+	}
 
-		for (Object entity : event.world.loadedEntityList) {
-			if (entity instanceof EntityItem entityItem) {
-				if (entityItem.getEntityItem().getItem() == ItemsAether.dungeon_key) {
+	@SubscribeEvent
+	public void onEntityJoinWorld(EntityJoinWorldEvent event) {
+		if (event.entity instanceof EntityItem entityItem) {
+			ItemStack stack = entityItem.getEntityItem();
+			if (stack != null && stack.getItem() == ItemsAether.dungeon_key) {
+				if (ENTITY_INVULNERABLE_FIELD != null) {
+					try {
+						ENTITY_INVULNERABLE_FIELD.setBoolean(entityItem, true);
+					} catch (IllegalAccessException ignored) {
+					}
+				} else {
 					ObfuscationReflectionHelper.setPrivateValue(Entity.class, entityItem, true, "invulnerable", "field_83001_bt");
 				}
 			}
+		}
+	}
+
+	@SubscribeEvent
+	public void onWorldTick(TickEvent.WorldTickEvent event) {
+		if (event.phase != TickEvent.Phase.END || event.world.isRemote) {
+			return;
+		}
+
+		WorldProvider provider = event.world.provider;
+		if (provider instanceof AetherWorldProvider providerAether) {
+			AetherData data = AetherData.getInstance(event.world);
+			providerAether.setIsEternalDay(data.isEternalDay());
+			AetherNetwork.sendToAll(new PacketSendEternalDay(providerAether.getIsEternalDay()));
+
+			providerAether.setShouldCycleCatchup(data.isShouldCycleCatchup());
+			AetherNetwork.sendToAll(new PacketSendShouldCycle(providerAether.getShouldCycleCatchup()));
 		}
 	}
 
