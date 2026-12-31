@@ -137,15 +137,48 @@ public class PlayerAether implements IPlayerAether {
 		this.player = (EntityPlayer) entity;
 	}
 
+	private static final java.lang.reflect.Field IS_JUMPING_FIELD = resolveIsJumpingField();
+
+	private static java.lang.reflect.Field resolveIsJumpingField() {
+		try {
+			return ReflectionHelper.findField(EntityLivingBase.class, "isJumping", "field_70703_bu");
+		} catch (Throwable ignored) {
+			return null;
+		}
+	}
+
+	private boolean syncInitialized;
+	private int lastSyncFlags;
+	private int lastSyncPoisonTime;
+	private int lastSyncPlayerCount;
+	private int syncHeartbeat;
+	private double lastRequestedReach = Double.NaN;
+
 	@Override
 	public void onUpdate() {
 		if (!this.player.worldObj.isRemote) {
-			AetherNetwork.sendToAll(new PacketPerkChanged(this.getEntity().getEntityId(), EnumAetherPerkType.Halo, this.shouldRenderHalo));
-			AetherNetwork.sendToAll(new PacketPerkChanged(this.getEntity().getEntityId(), EnumAetherPerkType.Glow, this.shouldRenderGlow));
-			AetherNetwork.sendToAll(new PacketCapeChanged(this.getEntity().getEntityId(), this.shouldRenderCape));
-			AetherNetwork.sendToAll(new PacketSendPoisonTime(this.getEntity(), this.poisonTime));
-			AetherNetwork.sendToAll(new PacketSendSeenDialogue(this.getEntity(), this.seenSpiritDialog));
-			AetherNetwork.sendToAll(new PacketPortalItem(this.getEntity(), this.shouldGetPortal));
+			int flags = (this.shouldRenderHalo ? 1 : 0)
+					| (this.shouldRenderGlow ? 2 : 0)
+					| (this.shouldRenderCape ? 4 : 0)
+					| (this.seenSpiritDialog ? 8 : 0)
+					| (this.shouldGetPortal ? 16 : 0);
+			net.minecraft.server.MinecraftServer server = net.minecraft.server.MinecraftServer.getServer();
+			int playerCount = (server != null && server.getConfigurationManager() != null && server.getConfigurationManager().playerEntityList != null)
+					? server.getConfigurationManager().playerEntityList.size() : 0;
+			if (!this.syncInitialized || flags != this.lastSyncFlags || this.poisonTime != this.lastSyncPoisonTime
+					|| playerCount != this.lastSyncPlayerCount || ++this.syncHeartbeat >= 200) {
+				this.syncInitialized = true;
+				this.lastSyncFlags = flags;
+				this.lastSyncPoisonTime = this.poisonTime;
+				this.lastSyncPlayerCount = playerCount;
+				this.syncHeartbeat = 0;
+				AetherNetwork.sendToAll(new PacketPerkChanged(this.getEntity().getEntityId(), EnumAetherPerkType.Halo, this.shouldRenderHalo));
+				AetherNetwork.sendToAll(new PacketPerkChanged(this.getEntity().getEntityId(), EnumAetherPerkType.Glow, this.shouldRenderGlow));
+				AetherNetwork.sendToAll(new PacketCapeChanged(this.getEntity().getEntityId(), this.shouldRenderCape));
+				AetherNetwork.sendToAll(new PacketSendPoisonTime(this.getEntity(), this.poisonTime));
+				AetherNetwork.sendToAll(new PacketSendSeenDialogue(this.getEntity(), this.seenSpiritDialog));
+				AetherNetwork.sendToAll(new PacketPortalItem(this.getEntity(), this.shouldGetPortal));
+			}
 		}
 
 		if (this.isPoisoned) {
@@ -207,7 +240,16 @@ public class PlayerAether implements IPlayerAether {
 			this.wingSinage += 0.1F;
 		}
 
-		boolean hasJumped = ReflectionHelper.getPrivateValue(EntityLivingBase.class, this.getEntity(), "isJumping", "field_70703_bu");
+		boolean hasJumped;
+		if (IS_JUMPING_FIELD != null) {
+			try {
+				hasJumped = IS_JUMPING_FIELD.getBoolean(this.getEntity());
+			} catch (IllegalAccessException e) {
+				hasJumped = ReflectionHelper.getPrivateValue(EntityLivingBase.class, this.getEntity(), "isJumping", "field_70703_bu");
+			}
+		} else {
+			hasJumped = ReflectionHelper.getPrivateValue(EntityLivingBase.class, this.getEntity(), "isJumping", "field_70703_bu");
+		}
 		this.setJumping(hasJumped);
 		this.getEntity().worldObj.theProfiler.startSection("portal");
 
@@ -297,7 +339,10 @@ public class PlayerAether implements IPlayerAether {
 				distance = 6.0D;
 			}
 
-			((EntityPlayerMP) this.getEntity()).theItemInWorldManager.setBlockReachDistance(distance);
+			if (distance != this.lastRequestedReach) {
+				this.lastRequestedReach = distance;
+				((EntityPlayerMP) this.getEntity()).theItemInWorldManager.setBlockReachDistance(distance);
+			}
 		}
 
 		else {

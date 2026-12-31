@@ -15,27 +15,51 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 public class GuiAetherInGame extends Gui {
 
 	private Minecraft mc;
+	private java.lang.ref.WeakReference<net.minecraft.entity.player.EntityPlayer> cachedPlayer;
+	private java.lang.ref.WeakReference<PlayerAether> cachedPlayerAether;
 
 	public GuiAetherInGame(Minecraft mc) {
 		super();
 		this.mc = mc;
 	}
 
+	private PlayerAether getCachedPlayerAether() {
+		net.minecraft.entity.player.EntityPlayer ep = this.mc.thePlayer;
+		if (ep == null) {
+			this.cachedPlayer = null;
+			this.cachedPlayerAether = null;
+			return null;
+		}
+		if (this.cachedPlayer != null && this.cachedPlayer.get() == ep && this.cachedPlayerAether != null) {
+			PlayerAether cached = this.cachedPlayerAether.get();
+			if (cached != null) {
+				return cached;
+			}
+		}
+		PlayerAether resolved = PlayerAether.get(ep);
+		if (resolved != null) {
+			this.cachedPlayer = new java.lang.ref.WeakReference<>(ep);
+			this.cachedPlayerAether = new java.lang.ref.WeakReference<>(resolved);
+		}
+		return resolved;
+	}
+
 	@SubscribeEvent
 	public void onRenderBlockOverlay(RenderBlockOverlayEvent event) {
-		if (mc.thePlayer != null) {
-			PlayerAether player = PlayerAether.get(this.mc.thePlayer);
+		if (event.overlayType == OverlayType.FIRE && mc.thePlayer != null) {
+			PlayerAether player = getCachedPlayerAether();
+			if (player == null) {
+				return;
+			}
 
-			if(event.overlayType == OverlayType.FIRE) {
-				if (player.getAccessoryInventory().isWearingPhoenixSet()) {
-					event.setCanceled(true);
-				} else if (player.getAccessoryInventory().isWearingAmplifiedPhoenixSet()) {
-					event.setCanceled(true);
-				} else if (player.getAccessoryInventory().isWearingPhoenixComboSet()) {
-					event.setCanceled(true);
-				} else if (player.getAccessoryInventory().wearingAccessory(ItemsAether.repulsion_shield)) {
-					event.setCanceled(true);
-				}
+			if (player.getAccessoryInventory().isWearingPhoenixSet()) {
+				event.setCanceled(true);
+			} else if (player.getAccessoryInventory().isWearingAmplifiedPhoenixSet()) {
+				event.setCanceled(true);
+			} else if (player.getAccessoryInventory().isWearingPhoenixComboSet()) {
+				event.setCanceled(true);
+			} else if (player.getAccessoryInventory().wearingAccessory(ItemsAether.repulsion_shield)) {
+				event.setCanceled(true);
 			}
 		}
 	}
@@ -46,15 +70,30 @@ public class GuiAetherInGame extends Gui {
 			return;
 		}
 
-		PlayerAether player = PlayerAether.get(this.mc.thePlayer);
+		PlayerAether player = getCachedPlayerAether();
+		if (player == null) {
+			return;
+		}
 
 		if (player.getEntity() != null) {
-			AetherOverlay.renderCure(this.mc);
-			AetherOverlay.renderPoison(this.mc);
-			AetherOverlay.renderIronBubble(this.mc);
-			AetherOverlay.renderCooldown(this.mc);
-			AetherOverlay.renderJumps(this.mc);
-			AetherOverlay.renderBossHP(this.mc);
+			if (player.isCured()) {
+				AetherOverlay.renderCure(this.mc);
+			}
+			if (player.poisonTime > 0) {
+				AetherOverlay.renderPoison(this.mc);
+			}
+			if (this.mc.thePlayer.isInsideOfMaterial(net.minecraft.block.material.Material.water)) {
+				AetherOverlay.renderIronBubble(this.mc);
+			}
+			if (player.getHammerCooldown() > 0) {
+				AetherOverlay.renderCooldown(this.mc);
+			}
+			if (this.mc.thePlayer.ridingEntity != null) {
+				AetherOverlay.renderJumps(this.mc);
+			}
+			if (player.getFocusedBoss() != null) {
+				AetherOverlay.renderBossHP(this.mc);
+			}
 		}
 
 		float portalTime = player.prevTimeInPortal + (player.timeInPortal - player.prevTimeInPortal) * event.partialTicks;

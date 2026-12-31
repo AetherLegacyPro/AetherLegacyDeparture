@@ -130,10 +130,24 @@ public class PlayerAetherEvents {
 
 	@SubscribeEvent
 	public void onPlayerAetherUpdate(LivingUpdateEvent event) {
-		if (event.entityLiving instanceof EntityPlayer) {
-			PlayerAether.get((EntityPlayer) event.entityLiving).onUpdate();
-		} else if (event.entityLiving != null) {
-			((EntityHook) event.entityLiving.getExtendedProperties("aether_legacy:entity_hook")).onUpdate();
+		EntityLivingBase entity = event.entityLiving;
+		if (entity instanceof EntityPlayer) {
+			PlayerAether.get((EntityPlayer) entity).onUpdate();
+		} else if (entity != null) {
+			if (EntityHook.ACTIVE_IN_PORTAL.get() == 0
+					&& entity.timeUntilPortal <= 0
+					&& (entity.worldObj == null || entity.worldObj.isRemote || entity.posY >= -2.0D)
+					&& !(entity.getAITarget() instanceof EntityPlayer)
+					&& (!(entity instanceof net.minecraft.entity.EntityLiving)
+							|| !(((net.minecraft.entity.EntityLiving) entity).getAttackTarget() instanceof EntityPlayer))
+					&& (!(entity instanceof net.minecraft.entity.EntityCreature)
+							|| !(((net.minecraft.entity.EntityCreature) entity).getEntityToAttack() instanceof EntityPlayer))) {
+				return;
+			}
+			EntityHook hook = (EntityHook) entity.getExtendedProperties("aether_legacy:entity_hook");
+			if (hook != null) {
+				hook.onUpdate();
+			}
 		}
 	}
 
